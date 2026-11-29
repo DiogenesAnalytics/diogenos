@@ -1,5 +1,6 @@
 """Test the Keyd application mapper component."""
 
+import ast
 import subprocess
 from pathlib import Path
 from typing import List
@@ -31,11 +32,13 @@ class ApplicationMapperRunStub(RunStub):
 
     def __init__(
         self,
-        extension_enabled: bool = True,
+        extension_registered: bool = True,
     ) -> None:
         """Initialize the stub."""
         super().__init__()
-        self.extension_enabled = extension_enabled
+        self.registered_extensions = (
+            [KEYD_EXTENSION_UUID] if extension_registered else []
+        )
 
     def __call__(
         self,
@@ -43,20 +46,45 @@ class ApplicationMapperRunStub(RunStub):
         **kwargs: object,
     ) -> subprocess.CompletedProcess[str]:
         """Record a command and return a simulated result."""
-        stdout = ""
+        if command == [
+            "gsettings",
+            "get",
+            "org.gnome.shell",
+            "enabled-extensions",
+        ]:
+            returncode = 0
+            stdout = str(self.registered_extensions)
 
-        if command == ["gnome-extensions", "list", "--enabled"]:
-            if self.extension_enabled:
-                stdout = KEYD_EXTENSION_UUID + "\n"
+        elif command[:4] == [
+            "gsettings",
+            "set",
+            "org.gnome.shell",
+            "enabled-extensions",
+        ]:
+            returncode = 0
+            stdout = ""
+            self.registered_extensions = ast.literal_eval(command[4])
+
+        else:
+            returncode = self.returncode
+            stdout = self.stdout
 
         self.calls.append((command, kwargs))
 
         result = subprocess.CompletedProcess(
             args=command,
-            returncode=0,
+            returncode=returncode,
             stdout=stdout,
             stderr="",
         )
+
+        if kwargs.get("check", False) and result.returncode != 0:
+            raise subprocess.CalledProcessError(
+                returncode=result.returncode,
+                cmd=command,
+                output=result.stdout,
+                stderr=result.stderr,
+            )
 
         return result
 
@@ -106,17 +134,22 @@ def test_application_mapper_is_satisfied(
     system: System,
     extension_directory: Path,
 ) -> None:
-    """Test that the installed and enabled application mapper is satisfied."""
+    """Test that the installed and registered application mapper is satisfied."""
     run_stub = ApplicationMapperRunStub()
     component = KeydApplicationMapper(run=run_stub)
 
     assert component.is_satisfied(system) is True
     assert run_stub.calls == [
         (
-            ["gnome-extensions", "list", "--enabled"],
+            [
+                "gsettings",
+                "get",
+                "org.gnome.shell",
+                "enabled-extensions",
+            ],
             {
                 "capture_output": True,
-                "check": False,
+                "check": True,
                 "text": True,
             },
         ),
@@ -136,12 +169,12 @@ def test_application_mapper_is_not_satisfied_when_extension_is_missing(
 
 
 @pytest.mark.component
-def test_application_mapper_is_not_satisfied_when_extension_is_disabled(
+def test_application_mapper_is_not_satisfied_when_extension_is_not_registered(
     system: System,
     extension_directory: Path,
 ) -> None:
-    """Test that a disabled extension makes the component unsatisfied."""
-    run_stub = ApplicationMapperRunStub(extension_enabled=False)
+    """Test that an unregistered extension makes the component unsatisfied."""
+    run_stub = ApplicationMapperRunStub(extension_registered=False)
     component = KeydApplicationMapper(run=run_stub)
 
     assert component.is_satisfied(system) is False
@@ -164,9 +197,9 @@ def test_application_mapper_implementations(
 @pytest.mark.component
 def test_ubuntu_application_mapper_install(
     system: System,
-    run_stub: RunStub,
 ) -> None:
     """Test installing the Keyd application mapper."""
+    run_stub = ApplicationMapperRunStub(extension_registered=False)
     implementation = UbuntuKeydApplicationMapper(run=run_stub)
 
     implementation.install(system)
@@ -192,9 +225,48 @@ def test_ubuntu_application_mapper_install(
             {"check": True},
         ),
         (
-            ["gnome-extensions", "enable", KEYD_EXTENSION_UUID],
+            [
+                "gsettings",
+                "get",
+                "org.gnome.shell",
+                "enabled-extensions",
+            ],
+            {
+                "capture_output": True,
+                "check": True,
+                "text": True,
+            },
+        ),
+        (
+            [
+                "gsettings",
+                "set",
+                "org.gnome.shell",
+                "enabled-extensions",
+                str([KEYD_EXTENSION_UUID]),
+            ],
             {"check": True},
         ),
+    ]
+
+    assert run_stub.registered_extensions == [KEYD_EXTENSION_UUID]
+
+
+@pytest.mark.component
+def test_ubuntu_application_mapper_install_preserves_registered_extensions(
+    system: System,
+) -> None:
+    """Test that installation preserves existing GNOME extensions."""
+    existing_extension = "existing@example.com"
+    run_stub = ApplicationMapperRunStub(extension_registered=False)
+    run_stub.registered_extensions = [existing_extension]
+
+    implementation = UbuntuKeydApplicationMapper(run=run_stub)
+    implementation.install(system)
+
+    assert run_stub.registered_extensions == [
+        existing_extension,
+        KEYD_EXTENSION_UUID,
     ]
 
 
@@ -215,8 +287,8 @@ def test_ubuntu_application_mapper_verify_failure(
     system: System,
     extension_directory: Path,
 ) -> None:
-    """Test failed verification when the extension is disabled."""
-    run_stub = ApplicationMapperRunStub(extension_enabled=False)
+    """Test failed verification when the extension is not registered."""
+    run_stub = ApplicationMapperRunStub(extension_registered=False)
     implementation = UbuntuKeydApplicationMapper(run=run_stub)
 
     assert implementation.verify(system) is False

@@ -1,8 +1,10 @@
 """Define the Keyd application mapper component."""
 
+import ast
 import subprocess
 from pathlib import Path
 from typing import Callable
+from typing import List
 from typing import Optional
 from typing import Tuple
 
@@ -32,18 +34,37 @@ def _is_extension_installed() -> bool:
     ).is_file()
 
 
-def _is_extension_enabled(
+def _get_registered_extensions(
     run: Callable[..., subprocess.CompletedProcess[str]],
-) -> bool:
-    """Determine whether the Keyd GNOME extension is enabled."""
+) -> List[str]:
+    """Return the UUIDs registered in GNOME's enabled extensions setting."""
     result = run(
-        ["gnome-extensions", "list", "--enabled"],
+        ["gsettings", "get", "org.gnome.shell", "enabled-extensions"],
         capture_output=True,
-        check=False,
+        check=True,
         text=True,
     )
 
-    return KEYD_EXTENSION_UUID in result.stdout.splitlines()
+    output = result.stdout.strip()
+
+    if output.startswith("@as "):
+        output = output[4:]
+
+    extensions = ast.literal_eval(output)
+
+    if not isinstance(extensions, list) or not all(
+        isinstance(extension, str) for extension in extensions
+    ):
+        raise ValueError("Invalid GNOME enabled-extensions setting")
+
+    return extensions
+
+
+def _is_extension_registered(
+    run: Callable[..., subprocess.CompletedProcess[str]],
+) -> bool:
+    """Determine whether the Keyd GNOME extension is registered."""
+    return KEYD_EXTENSION_UUID in _get_registered_extensions(run)
 
 
 class UbuntuKeydApplicationMapper(UbuntuComponentImplementation):
@@ -61,7 +82,7 @@ class UbuntuKeydApplicationMapper(UbuntuComponentImplementation):
         system: System,
         method: Optional[InstallMethodType] = None,
     ) -> None:
-        """Install and enable the Keyd application mapper."""
+        """Install and register the Keyd application mapper."""
         extension_directory = _get_extension_directory()
 
         self._run(
@@ -76,14 +97,26 @@ class UbuntuKeydApplicationMapper(UbuntuComponentImplementation):
             ["cp", "-r", str(KEYD_EXTENSION_SOURCE), str(extension_directory)],
             check=True,
         )
-        self._run(
-            ["gnome-extensions", "enable", KEYD_EXTENSION_UUID],
-            check=True,
-        )
+
+        registered_extensions = _get_registered_extensions(self._run)
+
+        if KEYD_EXTENSION_UUID not in registered_extensions:
+            registered_extensions.append(KEYD_EXTENSION_UUID)
+
+            self._run(
+                [
+                    "gsettings",
+                    "set",
+                    "org.gnome.shell",
+                    "enabled-extensions",
+                    str(registered_extensions),
+                ],
+                check=True,
+            )
 
     def verify(self, system: System) -> bool:
-        """Verify that the extension is installed and enabled."""
-        return _is_extension_installed() and _is_extension_enabled(self._run)
+        """Verify that the extension is installed and registered."""
+        return _is_extension_installed() and _is_extension_registered(self._run)
 
 
 class KeydApplicationMapper(Component):
@@ -106,8 +139,8 @@ class KeydApplicationMapper(Component):
         )
 
     def is_satisfied(self, system: System) -> bool:
-        """Determine whether the application mapper is installed."""
-        return _is_extension_installed() and _is_extension_enabled(self._run)
+        """Determine whether the application mapper is installed and registered."""
+        return _is_extension_installed() and _is_extension_registered(self._run)
 
     def implementations(
         self,
