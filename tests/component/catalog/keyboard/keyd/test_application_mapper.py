@@ -13,12 +13,6 @@ from diogenos.component.catalog.keyboard.keyd.application_mapper import (
 from diogenos.component.catalog.keyboard.keyd.application_mapper import (
     KEYD_EXTENSION_UUID,
 )
-from diogenos.component.catalog.keyboard.keyd.application_mapper import SERVICE_CONTENT
-from diogenos.component.catalog.keyboard.keyd.application_mapper import (
-    SERVICE_DIRECTORY,
-)
-from diogenos.component.catalog.keyboard.keyd.application_mapper import SERVICE_NAME
-from diogenos.component.catalog.keyboard.keyd.application_mapper import SERVICE_PATH
 from diogenos.component.catalog.keyboard.keyd.application_mapper import (
     KeydApplicationMapper,
 )
@@ -37,11 +31,11 @@ class ApplicationMapperRunStub(RunStub):
 
     def __init__(
         self,
-        service_enabled: bool = True,
+        extension_enabled: bool = True,
     ) -> None:
         """Initialize the stub."""
         super().__init__()
-        self.service_enabled = service_enabled
+        self.extension_enabled = extension_enabled
 
     def __call__(
         self,
@@ -49,30 +43,20 @@ class ApplicationMapperRunStub(RunStub):
         **kwargs: object,
     ) -> subprocess.CompletedProcess[str]:
         """Record a command and return a simulated result."""
-        returncode = 0
+        stdout = ""
 
-        if command == [
-            "systemctl",
-            "--user",
-            "is-enabled",
-            SERVICE_NAME,
-        ]:
-            returncode = 0 if self.service_enabled else 1
+        if command == ["gnome-extensions", "list", "--enabled"]:
+            if self.extension_enabled:
+                stdout = KEYD_EXTENSION_UUID + "\n"
 
         self.calls.append((command, kwargs))
 
         result = subprocess.CompletedProcess(
             args=command,
-            returncode=returncode,
-            stdout="",
+            returncode=0,
+            stdout=stdout,
             stderr="",
         )
-
-        if kwargs.get("check", False) and returncode != 0:
-            raise subprocess.CalledProcessError(
-                returncode=returncode,
-                cmd=command,
-            )
 
         return result
 
@@ -106,13 +90,15 @@ def test_application_mapper_registry_id() -> None:
 
 @pytest.mark.component
 def test_application_mapper_dependencies() -> None:
-    """Test the application mapper dependency."""
+    """Test the application mapper dependencies."""
     component = KeydApplicationMapper()
 
     dependencies = component.dependencies()
 
-    assert len(dependencies) == 1
-    assert dependencies[0].name == "keyd.config.user"
+    assert tuple(dependency.name for dependency in dependencies) == (
+        "keyd.config.user",
+        "gnome.gjs",
+    )
 
 
 @pytest.mark.component
@@ -120,11 +106,21 @@ def test_application_mapper_is_satisfied(
     system: System,
     extension_directory: Path,
 ) -> None:
-    """Test that the installed application mapper is satisfied."""
+    """Test that the installed and enabled application mapper is satisfied."""
     run_stub = ApplicationMapperRunStub()
     component = KeydApplicationMapper(run=run_stub)
 
     assert component.is_satisfied(system) is True
+    assert run_stub.calls == [
+        (
+            ["gnome-extensions", "list", "--enabled"],
+            {
+                "capture_output": True,
+                "check": False,
+                "text": True,
+            },
+        ),
+    ]
 
 
 @pytest.mark.component
@@ -140,12 +136,12 @@ def test_application_mapper_is_not_satisfied_when_extension_is_missing(
 
 
 @pytest.mark.component
-def test_application_mapper_is_not_satisfied_when_service_is_disabled(
+def test_application_mapper_is_not_satisfied_when_extension_is_disabled(
     system: System,
     extension_directory: Path,
 ) -> None:
-    """Test that a disabled service makes the component unsatisfied."""
-    run_stub = ApplicationMapperRunStub(service_enabled=False)
+    """Test that a disabled extension makes the component unsatisfied."""
+    run_stub = ApplicationMapperRunStub(extension_enabled=False)
     component = KeydApplicationMapper(run=run_stub)
 
     assert component.is_satisfied(system) is False
@@ -199,32 +195,6 @@ def test_ubuntu_application_mapper_install(
             ["gnome-extensions", "enable", KEYD_EXTENSION_UUID],
             {"check": True},
         ),
-        (
-            ["mkdir", "-p", str(SERVICE_DIRECTORY)],
-            {"check": True},
-        ),
-        (
-            ["tee", str(SERVICE_PATH)],
-            {
-                "input": SERVICE_CONTENT,
-                "capture_output": True,
-                "check": True,
-                "text": True,
-            },
-        ),
-        (
-            ["systemctl", "--user", "daemon-reload"],
-            {"check": True},
-        ),
-        (
-            [
-                "systemctl",
-                "--user",
-                "enable",
-                SERVICE_NAME,
-            ],
-            {"check": True},
-        ),
     ]
 
 
@@ -245,8 +215,8 @@ def test_ubuntu_application_mapper_verify_failure(
     system: System,
     extension_directory: Path,
 ) -> None:
-    """Test failed verification when the service is disabled."""
-    run_stub = ApplicationMapperRunStub(service_enabled=False)
+    """Test failed verification when the extension is disabled."""
+    run_stub = ApplicationMapperRunStub(extension_enabled=False)
     implementation = UbuntuKeydApplicationMapper(run=run_stub)
 
     assert implementation.verify(system) is False
@@ -262,3 +232,15 @@ def test_ubuntu_application_mapper_install_failure(
 
     with pytest.raises(subprocess.CalledProcessError):
         implementation.install(system)
+
+
+@pytest.mark.component
+def test_application_mapper_post_install_instructions(
+    system: System,
+) -> None:
+    """Test the application mapper post-install instructions."""
+    component = KeydApplicationMapper()
+
+    assert component.post_install_instructions(system) == (
+        "Log out and log back in to load the Keyd GNOME extension.",
+    )

@@ -17,28 +17,6 @@ from diogenos.system.base import System
 KEYD_EXTENSION_SOURCE = Path("/usr/local/share/keyd/gnome-extension-45")
 KEYD_EXTENSION_UUID = "keyd@keyd.rvaiya.github.com"
 
-MAPPER_EXECUTABLE = "/usr/local/bin/keyd-application-mapper"
-
-SERVICE_DIRECTORY = Path.home() / ".config/systemd/user"
-SERVICE_PATH = SERVICE_DIRECTORY / "keyd-application-mapper.service"
-SERVICE_NAME = "keyd-application-mapper.service"
-
-SERVICE_CONTENT = f"""\
-[Unit]
-Description=Keyd Application Mapper
-PartOf=graphical-session.target
-After=graphical-session.target
-
-[Service]
-Type=simple
-ExecStart=/usr/bin/python3 -u {MAPPER_EXECUTABLE} --verbose
-Restart=on-failure
-RestartSec=5
-
-[Install]
-WantedBy=graphical-session.target
-"""
-
 
 def _get_extension_directory() -> Path:
     """Return the Keyd GNOME extension directory."""
@@ -54,18 +32,18 @@ def _is_extension_installed() -> bool:
     ).is_file()
 
 
-def _is_mapper_service_enabled(
+def _is_extension_enabled(
     run: Callable[..., subprocess.CompletedProcess[str]],
 ) -> bool:
-    """Determine whether the mapper service is enabled."""
+    """Determine whether the Keyd GNOME extension is enabled."""
     result = run(
-        ["systemctl", "--user", "is-enabled", SERVICE_NAME],
+        ["gnome-extensions", "list", "--enabled"],
         capture_output=True,
         check=False,
         text=True,
     )
 
-    return result.returncode == 0
+    return KEYD_EXTENSION_UUID in result.stdout.splitlines()
 
 
 class UbuntuKeydApplicationMapper(UbuntuComponentImplementation):
@@ -98,36 +76,14 @@ class UbuntuKeydApplicationMapper(UbuntuComponentImplementation):
             ["cp", "-r", str(KEYD_EXTENSION_SOURCE), str(extension_directory)],
             check=True,
         )
-
         self._run(
             ["gnome-extensions", "enable", KEYD_EXTENSION_UUID],
             check=True,
         )
 
-        self._run(
-            ["mkdir", "-p", str(SERVICE_DIRECTORY)],
-            check=True,
-        )
-        self._run(
-            ["tee", str(SERVICE_PATH)],
-            input=SERVICE_CONTENT,
-            capture_output=True,
-            check=True,
-            text=True,
-        )
-
-        self._run(
-            ["systemctl", "--user", "daemon-reload"],
-            check=True,
-        )
-        self._run(
-            ["systemctl", "--user", "enable", SERVICE_NAME],
-            check=True,
-        )
-
     def verify(self, system: System) -> bool:
-        """Verify that the extension and mapper service are installed."""
-        return _is_extension_installed() and _is_mapper_service_enabled(self._run)
+        """Verify that the extension is installed and enabled."""
+        return _is_extension_installed() and _is_extension_enabled(self._run)
 
 
 class KeydApplicationMapper(Component):
@@ -144,14 +100,24 @@ class KeydApplicationMapper(Component):
 
     def dependencies(self) -> Tuple[Dependency, ...]:
         """Return the component dependencies."""
-        return (Dependency("keyd.config.user"),)
+        return (
+            Dependency("keyd.config.user"),
+            Dependency("gnome.gjs"),
+        )
 
     def is_satisfied(self, system: System) -> bool:
         """Determine whether the application mapper is installed."""
-        return _is_extension_installed() and _is_mapper_service_enabled(self._run)
+        return _is_extension_installed() and _is_extension_enabled(self._run)
 
     def implementations(
         self,
     ) -> Tuple[ComponentImplementation, ...]:
         """Return the available application mapper implementations."""
         return (UbuntuKeydApplicationMapper(run=self._run),)
+
+    def post_install_instructions(
+        self,
+        system: System,
+    ) -> Tuple[str, ...]:
+        """Return instructions for activating the GNOME extension."""
+        return ("Log out and log back in to load the Keyd GNOME extension.",)
