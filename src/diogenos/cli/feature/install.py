@@ -124,6 +124,7 @@ def apply_features(
 ) -> bool:
     """Apply the selected features."""
     all_installed = True
+    post_install_instructions: List[str] = []
 
     for registry_id, selected_feature in selected_features:
         if selected_feature is None:
@@ -131,9 +132,9 @@ def apply_features(
 
         try:
             if install_methods:
-                selected_feature.apply(system, install_methods)
+                instructions = selected_feature.apply(system, install_methods)
             else:
-                selected_feature.apply(system)
+                instructions = selected_feature.apply(system)
         except Exception as error:
             click.echo(
                 f"Error: installation of feature {registry_id!r} failed: {error}",
@@ -143,6 +144,13 @@ def apply_features(
             continue
 
         click.echo(f"Feature {registry_id!r} installed successfully.")
+        post_install_instructions.extend(instructions)
+
+    if post_install_instructions:
+        click.echo("\nPost-install instructions:")
+
+        for instruction in post_install_instructions:
+            click.echo(f"  - {instruction}")
 
     return all_installed
 

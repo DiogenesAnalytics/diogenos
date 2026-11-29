@@ -20,6 +20,13 @@ class Component(ABC):
         """Return the dependencies of this component."""
         return ()
 
+    def post_install_instructions(
+        self,
+        system: System,
+    ) -> Tuple[str, ...]:
+        """Return instructions for actions required after installation."""
+        return ()
+
     @abstractmethod
     def is_satisfied(self, system: System) -> bool:
         """Determine whether the component is already satisfied."""

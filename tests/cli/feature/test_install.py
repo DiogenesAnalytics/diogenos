@@ -17,6 +17,7 @@ def test_feature_install_succeeds(
 ) -> None:
     """Verify that installing a feature succeeds."""
     selected_feature = Mock()
+    selected_feature.apply.return_value = ()
     registry.get.return_value = lambda: selected_feature
 
     result = CliRunner().invoke(
@@ -39,7 +40,10 @@ def test_feature_install_multiple_features(
 ) -> None:
     """Verify that multiple features are installed."""
     first_feature = Mock()
+    first_feature.apply.return_value = ()
+
     second_feature = Mock()
+    second_feature.apply.return_value = ()
 
     registry.get.side_effect = [
         lambda: first_feature,
@@ -71,7 +75,10 @@ def test_feature_install_all(
 ) -> None:
     """Verify that --all installs every registered feature."""
     first_feature = Mock()
+    first_feature.apply.return_value = ()
+
     second_feature = Mock()
+    second_feature.apply.return_value = ()
 
     registry.list.return_value = ("pulsar", "tmux")
     registry.get.side_effect = [
@@ -122,6 +129,7 @@ def test_feature_install_continues_after_unknown_feature(
 ) -> None:
     """Verify that installation continues after an unknown feature."""
     selected_feature = Mock()
+    selected_feature.apply.return_value = ()
 
     registry.get.side_effect = [
         KeyError("unknown feature identifier: missing"),
@@ -153,6 +161,7 @@ def test_feature_install_continues_after_installation_failure(
     failed_feature.apply.side_effect = RuntimeError("component installation failed")
 
     successful_feature = Mock()
+    successful_feature.apply.return_value = ()
 
     registry.get.side_effect = [
         lambda: failed_feature,
@@ -193,3 +202,84 @@ def test_feature_install_all_rejects_feature_names() -> None:
 
     assert result.exit_code == 2
     assert "Specify either --all or feature IDs, not both." in result.output
+
+
+@pytest.mark.cli
+def test_feature_install_displays_post_install_instructions(
+    registry: Mock,
+    detector: Mock,
+    system: System,
+) -> None:
+    """Display post-install instructions returned by a feature."""
+    selected_feature = Mock()
+    selected_feature.apply.return_value = (
+        "Log out and log back in to load the GNOME extension.",
+    )
+    registry.get.return_value = lambda: selected_feature
+
+    result = CliRunner().invoke(
+        main,
+        ["feature", "install", "macos_keyboard"],
+    )
+
+    assert result.exit_code == 0
+    assert result.output == (
+        "Feature 'macos_keyboard' installed successfully.\n"
+        "\n"
+        "Post-install instructions:\n"
+        "  - Log out and log back in to load the GNOME extension.\n"
+    )
+
+
+@pytest.mark.cli
+def test_feature_install_aggregates_instructions(
+    registry: Mock,
+    detector: Mock,
+    system: System,
+) -> None:
+    """Aggregate post-install instructions from multiple features."""
+    first_feature = Mock()
+    first_feature.apply.return_value = ("Restart the desktop session.",)
+
+    second_feature = Mock()
+    second_feature.apply.return_value = ("Restart the system.",)
+
+    registry.get.side_effect = [
+        lambda: first_feature,
+        lambda: second_feature,
+    ]
+
+    result = CliRunner().invoke(
+        main,
+        ["feature", "install", "first", "second"],
+    )
+
+    assert result.exit_code == 0
+    assert result.output == (
+        "Feature 'first' installed successfully.\n"
+        "Feature 'second' installed successfully.\n"
+        "\n"
+        "Post-install instructions:\n"
+        "  - Restart the desktop session.\n"
+        "  - Restart the system.\n"
+    )
+
+
+@pytest.mark.cli
+def test_feature_install_does_not_display_empty_instructions(
+    registry: Mock,
+    detector: Mock,
+    system: System,
+) -> None:
+    """Do not display an instruction heading when no instructions exist."""
+    selected_feature = Mock()
+    selected_feature.apply.return_value = ()
+    registry.get.return_value = lambda: selected_feature
+
+    result = CliRunner().invoke(
+        main,
+        ["feature", "install", "pulsar"],
+    )
+
+    assert result.exit_code == 0
+    assert result.output == "Feature 'pulsar' installed successfully.\n"

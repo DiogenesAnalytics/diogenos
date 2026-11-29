@@ -1,6 +1,7 @@
 """Define the feature abstraction."""
 
 from typing import Dict
+from typing import List
 from typing import Optional
 from typing import Tuple
 
@@ -44,10 +45,12 @@ class Feature:
         self,
         system: System,
         install_methods: Optional[Dict[str, InstallMethodType]] = None,
-    ) -> None:
+    ) -> Tuple[str, ...]:
         """Apply the feature to bring the system into its desired state."""
         if install_methods is None:
             install_methods = {}
+
+        post_install_instructions: List[str] = []
 
         for component in self.resolved_components:
             if component.is_satisfied(system):
@@ -86,7 +89,13 @@ class Feature:
                     f"{type(implementation).__name__}",
                 )
 
+            post_install_instructions.extend(
+                component.post_install_instructions(system)
+            )
+
         if not self.is_satisfied(system):
             raise RuntimeError(
                 f"feature {type(self).__name__} remains unsatisfied",
             )
+
+        return tuple(post_install_instructions)

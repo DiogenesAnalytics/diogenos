@@ -34,9 +34,19 @@ def unsatisfied_component() -> FakeComponent:
         satisfied=False,
         implementation=FakeImplementation(),
     )
-    component.implementation = FakeImplementation(
-        on_install=component.install,
+    component.implementation.on_install = component.install
+    return component
+
+
+@pytest.fixture
+def second_unsatisfied_component() -> FakeComponent:
+    """Provide a second unsatisfied component with an implementation."""
+    component = FakeComponent(
+        satisfied=False,
+        implementation=FakeImplementation(),
+        instructions=("Restart the system.",),
     )
+    component.implementation.on_install = component.install
     return component
 
 
@@ -209,6 +219,7 @@ def test_apply_raises_when_feature_remains_unsatisfied(
         feature.apply(system)
 
 
+@pytest.mark.feature
 def test_apply_skips_implementation_resolution_for_satisfied_component(
     system: System,
 ) -> None:
@@ -224,3 +235,68 @@ def test_apply_skips_implementation_resolution_for_satisfied_component(
 
     assert resolver.components is None
     assert resolver.implementation is None
+
+
+@pytest.mark.feature
+def test_apply_returns_post_install_instructions(
+    system: System,
+    unsatisfied_component: FakeComponent,
+    resolver: FakeResolver,
+) -> None:
+    """Return post-install instructions from newly installed components."""
+    instructions = ("Log out and log back in.",)
+    unsatisfied_component.instructions = instructions
+    resolver.implementation = unsatisfied_component.implementation
+    feature = ConcreteFeature((unsatisfied_component,), resolver=resolver)
+
+    assert feature.apply(system) == instructions
+
+
+@pytest.mark.feature
+def test_apply_does_not_return_instructions_for_satisfied_components(
+    system: System,
+    component: FakeComponent,
+    resolver: FakeResolver,
+) -> None:
+    """Skip post-install instructions for already-satisfied components."""
+    component.instructions = ("Log out and log back in.",)
+    feature = ConcreteFeature((component,), resolver=resolver)
+
+    assert feature.apply(system) == ()
+
+
+@pytest.mark.feature
+def test_apply_aggregates_post_install_instructions(
+    system: System,
+    unsatisfied_component: FakeComponent,
+    second_unsatisfied_component: FakeComponent,
+    resolver: FakeResolver,
+) -> None:
+    """Aggregate post-install instructions in component order."""
+    first_instructions = ("Restart the desktop session.",)
+    unsatisfied_component.instructions = first_instructions
+
+    feature = ConcreteFeature(
+        (unsatisfied_component, second_unsatisfied_component),
+        resolver=resolver,
+    )
+
+    assert feature.apply(system) == (
+        first_instructions + second_unsatisfied_component.instructions
+    )
+
+
+@pytest.mark.feature
+def test_apply_does_not_collect_instructions_when_verification_fails(
+    system: System,
+    unsatisfied_component: FakeComponent,
+    resolver: FakeResolver,
+) -> None:
+    """Do not collect instructions when implementation verification fails."""
+    unsatisfied_component.implementation.verified = False
+    unsatisfied_component.instructions = ("Restart the desktop session.",)
+    resolver.implementation = unsatisfied_component.implementation
+    feature = ConcreteFeature((unsatisfied_component,), resolver=resolver)
+
+    with pytest.raises(RuntimeError, match="verification failed"):
+        feature.apply(system)

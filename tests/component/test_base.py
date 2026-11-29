@@ -69,3 +69,12 @@ def test_component_returns_declared_dependencies() -> None:
 
     assert component.dependencies() == (dependency,)
     assert component.dependencies()[0].name == "GitComponent"
+
+
+@pytest.mark.component
+def test_component_has_no_post_install_instructions_by_default(
+    component: ComponentStub,
+    system: System,
+) -> None:
+    """Test that a component has no post-install instructions by default."""
+    assert component.post_install_instructions(system) == ()

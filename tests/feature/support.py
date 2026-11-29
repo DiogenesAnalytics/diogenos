@@ -53,10 +53,12 @@ class FakeComponent(Component):
         self,
         satisfied: bool,
         implementation: FakeImplementation,
+        instructions: Tuple[str, ...] = (),
     ) -> None:
         """Initialize the component."""
         self.satisfied = satisfied
         self.implementation = implementation
+        self.instructions = instructions
         self.satisfaction_checks = 0
 
     def is_satisfied(self, system: System) -> bool:
@@ -73,6 +75,13 @@ class FakeComponent(Component):
     ) -> Tuple[ComponentImplementation, ...]:
         """Return the available implementation."""
         return (self.implementation,)
+
+    def post_install_instructions(
+        self,
+        system: System,
+    ) -> Tuple[str, ...]:
+        """Return configured post-install instructions."""
+        return self.instructions
 
 
 class FakeResolver(Resolver):
@@ -96,16 +105,23 @@ class FakeResolver(Resolver):
         component: Component,
         system: System,
     ) -> ResolvedComponent:
-        """Resolve the configured implementation for a component."""
+        """Resolve the configured or component-provided implementation."""
         self.components = (component,)
         self.system = system
 
-        if self.implementation is None:
-            raise ValueError("no implementation configured")
+        implementation = self.implementation
+
+        if implementation is None:
+            implementations = component.implementations()
+
+            if not implementations:
+                raise ValueError("component has no implementations")
+
+            implementation = implementations[0]
 
         return ResolvedComponent(
             component=component,
-            implementation=self.implementation,
+            implementation=implementation,
         )
 
 
