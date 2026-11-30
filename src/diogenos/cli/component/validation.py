@@ -1,7 +1,7 @@
 """Validate component installation method selections."""
 
 from typing import Dict
-from typing import List
+from typing import Sequence
 
 import click
 
@@ -11,7 +11,7 @@ from diogenos.system.base import System
 
 
 def validate_component_methods(
-    components: List[Component],
+    components: Sequence[Component],
     system: System,
     install_methods: Dict[str, InstallMethodType],
 ) -> None:
