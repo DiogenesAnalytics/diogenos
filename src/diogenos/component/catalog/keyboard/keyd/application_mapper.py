@@ -153,4 +153,4 @@ class KeydApplicationMapper(Component):
         system: System,
     ) -> Tuple[str, ...]:
         """Return instructions for activating the GNOME extension."""
-        return ("Log out and log back in to load the Keyd GNOME extension.",)
+        return ("Reboot the system to activate the Keyd GNOME extension.",)

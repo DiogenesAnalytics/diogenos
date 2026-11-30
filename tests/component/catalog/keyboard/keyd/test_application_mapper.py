@@ -314,5 +314,5 @@ def test_application_mapper_post_install_instructions(
     component = KeydApplicationMapper()
 
     assert component.post_install_instructions(system) == (
-        "Log out and log back in to load the Keyd GNOME extension.",
+        "Reboot the system to activate the Keyd GNOME extension.",
     )
