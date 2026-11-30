@@ -6,6 +6,7 @@ import pytest
 from click.testing import CliRunner
 
 from diogenos.cli import main
+from diogenos.component.implementation.method import InstallMethodType
 from diogenos.system.base import System
 
 
@@ -283,3 +284,77 @@ def test_feature_install_does_not_display_empty_instructions(
 
     assert result.exit_code == 0
     assert result.output == "Feature 'pulsar' installed successfully.\n"
+
+
+@pytest.mark.cli
+def test_feature_install_with_component_method(
+    registry: Mock,
+    detector: Mock,
+    system: System,
+) -> None:
+    """Verify that a component installation method is passed to the feature."""
+    implementation = Mock()
+    implementation.supports.return_value = True
+    implementation.install_methods = (InstallMethodType.APT,)
+
+    component = Mock()
+    component.registry_id = "firefox"
+    component.implementations.return_value = (implementation,)
+
+    selected_feature = Mock()
+    selected_feature.resolved_components = (component,)
+    selected_feature.apply.return_value = ()
+    registry.get.return_value = lambda: selected_feature
+
+    result = CliRunner().invoke(
+        main,
+        [
+            "feature",
+            "install",
+            "firefox",
+            "--component",
+            "firefox=apt",
+        ],
+    )
+
+    assert result.exit_code == 0
+    assert result.output == "Feature 'firefox' installed successfully.\n"
+    selected_feature.apply.assert_called_once_with(
+        system,
+        {"firefox": InstallMethodType.APT},
+    )
+
+
+@pytest.mark.cli
+def test_feature_install_rejects_unsupported_component_method(
+    registry: Mock,
+    detector: Mock,
+    system: System,
+) -> None:
+    """Reject a component installation method unsupported by its implementation."""
+    implementation = Mock()
+    implementation.supports.return_value = True
+    implementation.install_methods = (InstallMethodType.SNAP,)
+
+    component = Mock()
+    component.registry_id = "firefox"
+    component.implementations.return_value = (implementation,)
+
+    selected_feature = Mock()
+    selected_feature.resolved_components = (component,)
+    registry.get.return_value = lambda: selected_feature
+
+    result = CliRunner().invoke(
+        main,
+        [
+            "feature",
+            "install",
+            "firefox",
+            "--component",
+            "firefox=apt",
+        ],
+    )
+
+    assert result.exit_code == 2
+    assert "does not support installation method 'apt'" in result.output
+    selected_feature.apply.assert_not_called()
