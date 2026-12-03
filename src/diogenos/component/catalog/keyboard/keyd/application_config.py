@@ -18,6 +18,17 @@ APPLICATION_CONFIG_PATH = Path.home() / ".config/keyd/app.conf"
 
 APPLICATION_CONFIG_CONTENT = """\
 [gnome-terminal-server]
+# Preserve native terminal shortcuts
+control.b = C-b
+control.f = C-f
+control.p = C-p
+control.n = C-n
+control.a = C-a
+control.e = C-e
+control.d = C-d
+control.k = C-k
+
+# macOS copy/paste
 meta.c = C-S-c
 meta.v = C-S-v
 """

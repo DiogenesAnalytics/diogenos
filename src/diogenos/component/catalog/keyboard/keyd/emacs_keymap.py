@@ -31,6 +31,10 @@ n = down
 # Line navigation
 a = home
 e = end
+
+# Editing
+d = delete
+k = macro(S-end backspace)
 """
 
 
